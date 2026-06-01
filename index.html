@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Detector de Cáncer de Mama por Ultrasonido</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.5.0"></script>
+
+<style>
+    body{
+        font-family: Arial, sans-serif;
+        text-align:center;
+        background:#f4f6f9;
+        padding:20px;
+    }
+
+    h1{
+        color:#333;
+    }
+
+    img{
+        max-width:300px;
+        margin-top:20px;
+        border-radius:10px;
+        border:2px solid #ccc;
+    }
+
+    canvas{
+        display:none;
+    }
+
+    #resultado{
+        margin-top:20px;
+        font-size:24px;
+        font-weight:bold;
+        padding:15px;
+        border-radius:10px;
+    }
+
+    .normal{
+        background:#d4edda;
+        color:#155724;
+    }
+
+    .benigno{
+        background:#fff3cd;
+        color:#856404;
+    }
+
+    .maligno{
+        background:#f8d7da;
+        color:#721c24;
+    }
+
+    #probabilidades{
+        margin-top:20px;
+        font-size:18px;
+        background:white;
+        padding:15px;
+        border-radius:10px;
+        max-width:400px;
+        margin-left:auto;
+        margin-right:auto;
+        box-shadow:0 0 10px rgba(0,0,0,0.1);
+    }
+
+    #estado{
+        margin-top:15px;
+        color:#666;
+    }
+</style>
+</head>
+
+<body>
+
+<h1>🩺 Detector de Cáncer de Mama</h1>
+
+<p>
+Seleccione una imagen de ultrasonido mamario para analizar.
+</p>
+
+<input
+    type="file"
+    accept="image/*"
+    onchange="procesarImagen(event)"
+>
+
+<br>
+
+<img id="imagen">
+
+<canvas
+    id="canvas"
+    width="128"
+    height="128">
+</canvas>
+
+<div id="estado">
+Esperando modelo...
+</div>
+
+<div id="resultado">
+Sin análisis
+</div>
+
+<div id="probabilidades">
+Normal: -- %<br>
+Benigno: -- %<br>
+Maligno: -- %
+</div>
+
+<script>
+
+let modelo = null;
+
+const imagen = document.getElementById("imagen");
+const canvas = document.getElementById("canvas");
+
+const resultado =
+document.getElementById("resultado");
+
+const probabilidades =
+document.getElementById("probabilidades");
+
+const estado =
+document.getElementById("estado");
+
+
+// ====================================================
+// CARGAR MODELO
+// ====================================================
+
+async function cargarModelo(){
+
+    try{
+
+        estado.innerHTML =
+        "⏳ Cargando modelo...";
+
+        modelo =
+        await tf.loadGraphModel(
+            "./model.json"
+        );
+
+        estado.innerHTML =
+        "✅ Modelo cargado correctamente";
+
+        console.log("Modelo cargado");
+
+    }
+    catch(error){
+
+        console.error(error);
+
+        estado.innerHTML =
+        "❌ Error cargando modelo";
+
+    }
+}
+
+window.onload = cargarModelo;
+
+
+// ====================================================
+// PROCESAR IMAGEN
+// ====================================================
+
+function procesarImagen(event){
+
+    const archivo =
+    event.target.files[0];
+
+    if(!archivo) return;
+
+    const lector =
+    new FileReader();
+
+    lector.onload =
+    function(e){
+
+        imagen.src =
+        e.target.result;
+
+        imagen.onload =
+        async function(){
+
+            await predecir();
+
+        };
+
+    };
+
+    lector.readAsDataURL(
+        archivo
+    );
+}
+
+
+// ====================================================
+// PREDECIR
+// ====================================================
+
+async function predecir(){
+
+    if(!modelo){
+
+        alert(
+        "Modelo aún no cargado"
+        );
+
+        return;
+    }
+
+    const ctx =
+    canvas.getContext("2d");
+
+    ctx.drawImage(
+        imagen,
+        0,
+        0,
+        128,
+        128
+    );
+
+    const tensor = tf.tidy(() => {
+
+        return tf.browser
+            .fromPixels(canvas)
+
+            // RGB → Gris
+            .mean(2)
+
+            .toFloat()
+
+            .div(255.0)
+
+            .expandDims(0)
+
+            .expandDims(-1);
+
+    });
+
+    try{
+
+        const pred =
+        modelo.predict(tensor);
+
+        const datos =
+        await pred.data();
+
+        console.log(datos);
+
+        const normal =
+        datos[0] * 100;
+
+        const benigno =
+        datos[1] * 100;
+
+        const maligno =
+        datos[2] * 100;
+
+        probabilidades.innerHTML =
+        `
+        <b>Probabilidades:</b><br><br>
+
+        Normal:
+        ${normal.toFixed(2)}%<br>
+
+        Benigno:
+        ${benigno.toFixed(2)}%<br>
+
+        Maligno:
+        ${maligno.toFixed(2)}%
+        `;
+
+        const indice =
+        datos.indexOf(
+            Math.max(...datos)
+        );
+
+        if(indice === 0){
+
+            resultado.className =
+            "normal";
+
+            resultado.innerHTML =
+            "🟢 NORMAL";
+        }
+
+        else if(indice === 1){
+
+            resultado.className =
+            "benigno";
+
+            resultado.innerHTML =
+            "🟡 BENIGNO";
+        }
+
+        else{
+
+            resultado.className =
+            "maligno";
+
+            resultado.innerHTML =
+            "🔴 MALIGNO";
+        }
+
+        tensor.dispose();
+        pred.dispose();
+
+    }
+    catch(error){
+
+        console.error(error);
+
+        resultado.innerHTML =
+        "❌ Error en predicción";
+
+    }
+}
+
+</script>
+
+</body>
+</html>
